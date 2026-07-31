@@ -68,6 +68,8 @@ pub struct Model {
     sink_node_ids: Vec<NodeId>,
     /// Node IDs for sources
     source_node_ids: Vec<NodeId>,
+    /// Node IDs for per-application playback/capture streams.
+    stream_node_ids: Vec<NodeId>,
 
     /** Device object information */
 
@@ -143,6 +145,7 @@ impl Model {
             node_volumes: Default::default(),
             sink_node_ids: Default::default(),
             source_node_ids: Default::default(),
+            stream_node_ids: Default::default(),
             device_info: Default::default(),
             device_profiles: Default::default(),
             active_profiles: Default::default(),
@@ -915,13 +918,27 @@ impl Model {
                     self.node_devices.insert(node.object_id, device_id);
                 }
 
+                let kind = match node.media_class {
+                    pipewire::MediaClass::Sink => cosmic_settings_audio_core::NodeKind::Sink,
+                    pipewire::MediaClass::Source => cosmic_settings_audio_core::NodeKind::Source,
+                    pipewire::MediaClass::StreamOutput => {
+                        cosmic_settings_audio_core::NodeKind::StreamOutput
+                    }
+                    pipewire::MediaClass::StreamInput => {
+                        cosmic_settings_audio_core::NodeKind::StreamInput
+                    }
+                };
+
                 let info = cosmic_settings_audio_core::NodeInfo {
                     name: node.node_name.clone(),
                     description: node.description,
                     device_profile_description: node.device_profile_description,
                     device_id: node.device_id,
                     card_profile_device: node.card_profile_device,
-                    is_sink: matches!(node.media_class, pipewire::MediaClass::Sink),
+                    kind,
+                    application_name: node.application_name.clone(),
+                    application_binary: node.application_binary.clone(),
+                    media_name: node.media_name.clone(),
                 };
 
                 self.emit_event(Event::Node(node.object_id, info.clone()))
@@ -966,6 +983,10 @@ impl Model {
                                 self.active_source_not_found = false;
                             }
                         }
+                    }
+
+                    pipewire::MediaClass::StreamOutput | pipewire::MediaClass::StreamInput => {
+                        self.stream_node_ids.push(node.object_id);
                     }
                 }
 
@@ -1032,8 +1053,13 @@ impl Model {
     }
 
     fn node_id_from_name(&self, name: &str, is_sink: bool) -> Option<u32> {
+        let expected_kind = if is_sink {
+            cosmic_settings_audio_core::NodeKind::Sink
+        } else {
+            cosmic_settings_audio_core::NodeKind::Source
+        };
         self.node_info.iter().find_map(|(id, n)| {
-            if n.name == name && n.is_sink == is_sink {
+            if n.name == name && n.kind == expected_kind {
                 Some(id)
             } else {
                 None
@@ -1071,6 +1097,12 @@ impl Model {
             .position(|&node_id| node_id == id)
         {
             self.source_node_ids.remove(pos);
+        } else if let Some(pos) = self
+            .stream_node_ids
+            .iter()
+            .position(|&node_id| node_id == id)
+        {
+            self.stream_node_ids.remove(pos);
         }
 
         _ = self.node_info.remove(id);

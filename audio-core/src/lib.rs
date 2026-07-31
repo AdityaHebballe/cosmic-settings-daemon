@@ -123,6 +123,16 @@ pub struct RouteInfo {
     pub is_sink: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+pub enum NodeKind {
+    Sink,
+    Source,
+    /// A per-application playback stream (sink-input equivalent).
+    StreamOutput,
+    /// A per-application capture stream (source-output equivalent).
+    StreamInput,
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct NodeInfo {
     pub name: String,
@@ -130,7 +140,13 @@ pub struct NodeInfo {
     pub device_profile_description: String,
     pub device_id: Option<u32>,
     pub card_profile_device: Option<u32>,
-    pub is_sink: bool,
+    pub kind: NodeKind,
+    /// `application.name` — set only for stream nodes.
+    pub application_name: Option<String>,
+    /// `application.process.binary` — set only for stream nodes.
+    pub application_binary: Option<String>,
+    /// `media.name` — current media title, set only for stream nodes.
+    pub media_name: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
