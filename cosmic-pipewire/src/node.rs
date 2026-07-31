@@ -29,6 +29,8 @@ pub struct Node {
     pub application_name: Option<String>,
     /// `application.process.binary` — binary name, set on stream nodes.
     pub application_binary: Option<String>,
+    /// `application.icon-name` — preferred icon name, set on stream nodes.
+    pub application_icon_name: Option<String>,
     /// `media.name` — current media title (e.g. track/tab title), set on stream nodes.
     pub media_name: Option<String>,
 }
@@ -48,8 +50,6 @@ pub enum MediaClass {
     Sink,
     /// `Stream/Output/Audio` — a per-application playback stream (sink-input equivalent).
     StreamOutput,
-    /// `Stream/Input/Audio` — a per-application capture stream (source-output equivalent).
-    StreamInput,
 }
 
 impl Node {
@@ -71,6 +71,8 @@ impl Node {
         let mut object_id = None;
         let mut application_name = None;
         let mut application_binary = None;
+        let mut application_icon_name = None;
+        let mut application_process_id: Option<u32> = None;
         let mut media_name = None;
 
         for (entry, value) in props.iter() {
@@ -103,7 +105,6 @@ impl Node {
                         "Audio/Sink" => MediaClass::Sink,
                         "Audio/Source" => MediaClass::Source,
                         "Stream/Output/Audio" => MediaClass::StreamOutput,
-                        "Stream/Input/Audio" => MediaClass::StreamInput,
                         _ => return None,
                     })
                 }
@@ -120,14 +121,25 @@ impl Node {
                 // firefox, spotify (set on stream nodes)
                 "application.process.binary" => application_binary = Some(value.to_owned()),
 
+                // Present on streams created by a user application, but absent
+                // from PipeWire's own loopback and combined-output nodes.
+                "application.process.id" => application_process_id = value.parse().ok(),
+
                 // application-set icon name, preferred over icon-by-binary-name lookup
-                "application.icon-name" => icon_name = value.to_owned(),
+                "application.icon-name" => application_icon_name = Some(value.to_owned()),
 
                 // current track/tab title (set on stream nodes)
                 "media.name" => media_name = Some(value.to_owned()),
 
                 _ => (),
             }
+        }
+
+        // Playback controls should enumerate user applications, not PipeWire's
+        // internal loopback or combined-output streams.
+        if matches!(media_class, Some(MediaClass::StreamOutput)) && application_process_id.is_none()
+        {
+            return None;
         }
 
         let device = Node {
@@ -159,6 +171,7 @@ impl Node {
             },
             application_name,
             application_binary,
+            application_icon_name,
             media_name,
         };
 
